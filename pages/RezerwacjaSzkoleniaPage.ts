@@ -1,5 +1,49 @@
-import { Page, Locator } from '@playwright/test'
+import { Page, Locator, expect } from '@playwright/test'
 import { BasePage } from './BasePage'
+
+// Typy pomocnicze – żeby nie powtarzać struktur w parametrach
+
+export interface DaneKontaktowe {
+    imie: string
+    nazwisko: string
+    email: string
+    telefon: string
+}
+
+export interface DaneFaktury {
+    nazwa: string
+    nip: string
+    ulica: string
+    nrBudynku: string
+    kodPocztowy: string
+    miejscowosc: string
+    zwolnienieVat: boolean
+}
+
+export interface DanePlatnika {
+    sameAsBilling: boolean
+    nazwa?: string
+    ulica?: string
+    nrBudynku?: string
+    kodPocztowy?: string
+    miejscowosc?: string
+}
+
+export interface DaneAdresowe {
+    kontakt: DaneKontaktowe
+    faktura: DaneFaktury
+    platnik: DanePlatnika
+}
+
+export interface DaneRezerwacji {
+    rodzajSzkolenia?: string
+    poziomSzkoly?: string
+    miejscowosc: string
+    data: string
+    godzina: string
+    liczbaOsob: number
+    uwagi?: string
+}
 
 export class RezerwacjaSzkoleniaPage extends BasePage {
     // Lokatory formularza rezerwacji (istniejące)
@@ -31,7 +75,7 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
     readonly errorAlert: Locator
     readonly validationErrors: Locator
 
-    // Nowe lokatory dla formularza adresowego (reservation-cart-address)
+    // Formularz adresowy (reservation-cart-address)
     readonly backToListLink: Locator
     readonly backToReservationLink: Locator
     readonly addressSubmitButton: Locator
@@ -52,7 +96,7 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
     readonly taxFreeYesRadio: Locator
     readonly taxFreeNoRadio: Locator
 
-    // Dane płatnika (pierwszy, zakładamy jeden)
+    // Dane płatnika
     readonly sameAsBillingCheckbox: Locator
     readonly payerCompanyInput: Locator
     readonly payerStreetInput: Locator
@@ -61,14 +105,17 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
     readonly payerCityInput: Locator
     readonly addPayerButton: Locator
 
+    // domyślna wartość miejsca (żeby nie mieć "magicznej 64" w kodzie)
+    private readonly defaultPlaceValue = '64'
+
     constructor(page: Page) {
         super(page)
 
-        // Rodzaj i poziom (często preselected)
+        // Rodzaj i poziom
         this.courseModeSelect = page.locator('#closed_course_add_to_cart_courseMode')
         this.schoolLevelSelect = page.locator('#closed_course_add_to_cart_schoolLevel')
 
-        // Tom Select - miejscowość (używamy precyzyjnych selektorów)
+        // Tom Select - miejscowość
         this.placeTomSelectControl = page.locator('#closed_course_add_to_cart_place-ts-control')
         this.placeDropdownInput = page.locator('.ts-dropdown .dropdown-input')
         this.placeDropdown = page.locator('.ts-dropdown')
@@ -114,7 +161,7 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
         this.taxFreeYesRadio = page.getByText('TAK', { exact: true })
         this.taxFreeNoRadio = page.getByText('NIE', { exact: true })
 
-        // Dane płatnika (pierwszy)
+        // Dane płatnika
         this.sameAsBillingCheckbox = page.getByText('Dane takie same jak nabywcy')
         this.payerCompanyInput = page.locator('#reservation_cart_address_payersAddress_0_company')
         this.payerStreetInput = page.locator('#reservation_cart_address_payersAddress_0_street')
@@ -124,7 +171,7 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
         this.addPayerButton = page.locator('#reservation_cart_address_payersAddress_add')
     }
 
-    // ============ WYPEŁNIANIE FORMULARZA REZERWACJI (istniejące metody) ============
+    // ============ FORMULARZ REZERWACJI ============
 
     async wybierzRodzajSzkolenia(rodzaj: string): Promise<void> {
         const currentValue = await this.courseModeSelect.inputValue()
@@ -141,12 +188,19 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
     }
 
     async wybierzMiejscowosc(miejscowosc: string): Promise<void> {
-        // Tom Select - dokładnie jak w formularzu kontaktowym
         await this.placeTomSelectControl.click()
-        await this.placeDropdown.waitFor({ state: 'visible' })
+        await this.placeDropdown.waitFor({ state: 'visible', timeout: 5000 })
+
         await this.placeDropdownInput.fill(miejscowosc)
-        await this.page.waitForTimeout(2000) // Czekaj na API
-        await this.page.locator('.ts-dropdown-content .option').first().click()
+
+        const firstOption = this.page.locator('.ts-dropdown-content .option').first()
+        await firstOption.waitFor({ state: 'visible', timeout: 5000 })
+        await firstOption.click()
+    }
+
+    private async fillAndAssert(locator: Locator, value: string) {
+        await locator.fill(value)
+        await expect(locator).toHaveValue(value)
     }
 
     async wypelnijDate(data: string): Promise<void> {
@@ -163,9 +217,7 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
 
     async dodajUwagi(uwagi: string): Promise<void> {
         await this.commentCheckbox.check()
-
-        await this.messageArea.waitFor({ state: 'visible' })
-
+        await this.messageArea.waitFor({ state: 'visible', timeout: 5000 })
         await this.messageTextarea.fill(uwagi)
     }
 
@@ -173,13 +225,13 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
         await this.submitButton.click()
     }
 
-    // ============ NOWE METODY DLA FORMULARZA ADRESOWEGO ============
+    // ============ FORMULARZ ADRESOWY ============
 
     async wypelnijDaneKontaktowe(dane: { imie: string; nazwisko: string; email: string; telefon: string }): Promise<void> {
-        await this.contactFirstNameInput.fill(dane.imie)
-        await this.contactLastNameInput.fill(dane.nazwisko)
-        await this.contactEmailInput.fill(dane.email)
-        await this.contactPhoneInput.fill(dane.telefon)
+        await this.fillAndAssert(this.contactFirstNameInput, dane.imie)
+        await this.fillAndAssert(this.contactLastNameInput, dane.nazwisko)
+        await this.fillAndAssert(this.contactEmailInput, dane.email)
+        await this.fillAndAssert(this.contactPhoneInput, dane.telefon)
     }
 
     async wypelnijDaneFaktury(dane: {
@@ -191,12 +243,12 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
         miejscowosc: string
         zwolnienieVat: boolean
     }): Promise<void> {
-        await this.billingCompanyInput.fill(dane.nazwa)
-        await this.billingNipInput.fill(dane.nip)
-        await this.billingStreetInput.fill(dane.ulica)
-        await this.billingStreetNumberInput.fill(dane.nrBudynku)
-        await this.billingPostcodeInput.fill(dane.kodPocztowy)
-        await this.billingCityInput.fill(dane.miejscowosc)
+        await this.fillAndAssert(this.billingCompanyInput, dane.nazwa)
+        await this.fillAndAssert(this.billingNipInput, dane.nip)
+        await this.fillAndAssert(this.billingStreetInput, dane.ulica)
+        await this.fillAndAssert(this.billingStreetNumberInput, dane.nrBudynku)
+        await this.fillAndAssert(this.billingPostcodeInput, dane.kodPocztowy)
+        await this.fillAndAssert(this.billingCityInput, dane.miejscowosc)
 
         if (dane.zwolnienieVat) {
             await this.taxFreeYesRadio.check()
@@ -205,26 +257,21 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
         }
     }
 
-    async wypelnijDanePlatnika(dane: {
-        sameAsBilling: boolean
-        nazwa?: string
-        ulica?: string
-        nrBudynku?: string
-        kodPocztowy?: string
-        miejscowosc?: string
-    }): Promise<void> {
+    async wypelnijDanePlatnika(dane: DanePlatnika): Promise<void> {
         if (dane.sameAsBilling) {
             await this.sameAsBillingCheckbox.check()
-        } else {
-            await this.sameAsBillingCheckbox.uncheck()
-            await this.page.waitForSelector('#reservation_cart_address_payersAddress_0_company', { state: 'visible' })
-
-            if (dane.nazwa) await this.payerCompanyInput.fill(dane.nazwa)
-            if (dane.ulica) await this.payerStreetInput.fill(dane.ulica)
-            if (dane.nrBudynku) await this.payerStreetNumberInput.fill(dane.nrBudynku)
-            if (dane.kodPocztowy) await this.payerPostcodeInput.fill(dane.kodPocztowy)
-            if (dane.miejscowosc) await this.payerCityInput.fill(dane.miejscowosc)
+            return
         }
+
+        await this.sameAsBillingCheckbox.uncheck()
+
+        await this.payerCompanyInput.waitFor({ state: 'visible', timeout: 5000 })
+
+        if (dane.nazwa) await this.payerCompanyInput.fill(dane.nazwa)
+        if (dane.ulica) await this.payerStreetInput.fill(dane.ulica)
+        if (dane.nrBudynku) await this.payerStreetNumberInput.fill(dane.nrBudynku)
+        if (dane.kodPocztowy) await this.payerPostcodeInput.fill(dane.kodPocztowy)
+        if (dane.miejscowosc) await this.payerCityInput.fill(dane.miejscowosc)
     }
 
     async dodajKolejnegoPlatnika(): Promise<void> {
@@ -232,7 +279,7 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
     }
 
     async wyslijFormularzAdresowy(): Promise<void> {
-        await this.addressSubmitButton.click()
+        await Promise.all([this.addressSubmitButton.click()])
     }
 
     async kliknijPowrotDoListySzkolen(): Promise<void> {
@@ -251,7 +298,7 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
 
     async sprawdzCzyMiejscowoscWybrana(): Promise<boolean> {
         const value = await this.placeSelect.inputValue()
-        return value !== '' && value !== '64' // 64 to może być default, sprawdź!
+        return value !== '' && value !== this.defaultPlaceValue
     }
 
     async pobierzLicznikZnakow(): Promise<string> {
@@ -259,22 +306,22 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
     }
 
     async pobierzNumerRezerwacji(): Promise<string> {
-        const url = this.page.url()
-        const match = url.match(/\/rezerwacja\/(\d+)/)
+        const currentUrl = this.page.url()
+        const match = currentUrl.match(/\/rezerwacja\/(\d+)/)
         return match ? match[1] : ''
     }
 
-    async pobierzNumerRezerwacjiZKomunikatu(): Promise<string> {
-        const currentUrl = this.page.url()
-        const urlNumber = new URL(currentUrl).pathname.split('/')[2]
-        return urlNumber
+    async pobierzNumerRezerwacjiZKomunikatu(): Promise<string | null> {
+        const text = await this.page.locator('.cart-module__heading').innerText()
+        const match = text.match(/\((\d+)\)/)
+        return match ? match[1] : null
     }
 
     async sprawdzCzyNaStroniePotwierdzeniaRezerwacji(): Promise<boolean> {
         return this.page.url().includes('/potwierdzenie/')
     }
 
-    // ============ METODA KOMPLEKSOWA DLA FORMULARZA ADRESOWEGO ============
+    // ============ FORMULARZ ADRESOWY – FLOW KOMPLEKSOWY ============
 
     async wypelnijFormularzAdresowy(dane: {
         kontakt: { imie: string; nazwisko: string; email: string; telefon: string }
@@ -296,13 +343,11 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
             miejscowosc?: string
         }
     }): Promise<void> {
-        await this.page.waitForTimeout(500)
+        await this.contactFirstNameInput.waitFor({ state: 'visible', timeout: 10000 })
+
         await this.wypelnijDaneKontaktowe(dane.kontakt)
-        await this.page.waitForTimeout(500)
         await this.wypelnijDaneFaktury(dane.faktura)
-        await this.page.waitForTimeout(500)
         await this.wypelnijDanePlatnika(dane.platnik)
-        await this.page.waitForTimeout(500)
     }
 
     async zakonczRezerwacje(daneAdresowe: {
@@ -325,28 +370,51 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
             miejscowosc?: string
         }
     }): Promise<void> {
+        // 1. Przejście z kroku rezerwacji na formularz adresowy
         await this.kliknijDalej()
-        await this.page.waitForTimeout(500)
-        await this.wyslijFormularzAdresowy()
-        await this.page.waitForTimeout(500)
-        await this.wypelnijFormularzAdresowy(daneAdresowe)
-        await this.page.waitForTimeout(500)
-        await this.wyslijFormularzAdresowy()
-        await this.page.waitForTimeout(500)
+        await this.contactFirstNameInput.waitFor({ state: 'visible', timeout: 10000 })
+
+        const MAX_ATTEMPTS = 3
+
+        for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            // 2. Każdą próbę zaczynamy od pewnego wypełnienia formularza
+            await this.wypelnijFormularzAdresowy(daneAdresowe)
+
+            // 3. Wysyłamy formularz
+            await this.wyslijFormularzAdresowy()
+
+            // 4. Jeśli jesteśmy na potwierdzeniu – sukces
+            if (await this.sprawdzCzyNaStroniePotwierdzeniaRezerwacji()) {
+                return
+            }
+
+            // 5. Nadal na /dane-adresowe – sprawdzamy, czy jest globalny komunikat walidacji
+            const hasGlobalError = await this.page
+                .getByText('Wypełnij poprawnie podświetlone pola.')
+                .isVisible()
+                .catch(() => false)
+
+            if (!hasGlobalError) {
+                // brak globalnego komunikatu – dajmy jeszcze chwilę na redirect
+                try {
+                    await this.page.waitForURL(/potwierdzenie/, { timeout: 3000 })
+                    return
+                } catch {
+                    // nic, lecimy dalej
+                }
+            }
+
+            // jeśli to nie była ostatnia próba, loop jeszcze raz – ponownie wypełnimy formularz
+            if (attempt === MAX_ATTEMPTS - 1) {
+                // ostatnia próba – wyjdziemy z metody i test padnie na expect(toHaveURL(/potwierdzenie/))
+                return
+            }
+        }
     }
 
-    // ============ METODA KOMPLEKSOWA DLA REZERWACJI (istniejąca) ============
+    // ============ FORMULARZ REZERWACJI – FLOW KOMPLEKSOWY ============
 
-    async wypelnijFormularzRezerwacji(dane: {
-        rodzajSzkolenia?: string // Opcjonalne, często preselected
-        poziomSzkoly?: string // Opcjonalne, często preselected
-        miejscowosc: string
-        data: string // Format: YYYY-MM-DD
-        godzina: string // Format: HH:MM
-        liczbaOsob: number
-        uwagi?: string
-    }): Promise<void> {
-        // Rodzaj i poziom (jeśli podane)
+    async wypelnijFormularzRezerwacji(dane: DaneRezerwacji): Promise<void> {
         if (dane.rodzajSzkolenia) {
             await this.wybierzRodzajSzkolenia(dane.rodzajSzkolenia)
         }
@@ -355,31 +423,17 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
             await this.wybierzPoziomSzkoly(dane.poziomSzkoly)
         }
 
-        // Miejscowość (wymagane)
         await this.wybierzMiejscowosc(dane.miejscowosc)
-
-        // Data i godzina (wymagane)
         await this.wypelnijDate(dane.data)
         await this.wypelnijGodzine(dane.godzina)
-
-        // Liczba osób (wymagane)
         await this.wypelnijLiczbeOsob(dane.liczbaOsob)
 
-        // Uwagi (opcjonalne)
         if (dane.uwagi) {
             await this.dodajUwagi(dane.uwagi)
         }
     }
 
-    async zarezerwujSzkolenie(dane: {
-        rodzajSzkolenia?: string
-        poziomSzkoly?: string
-        miejscowosc: string
-        data: string
-        godzina: string
-        liczbaOsob: number
-        uwagi?: string
-    }): Promise<void> {
+    async zarezerwujSzkolenie(dane: DaneRezerwacji): Promise<void> {
         await this.wypelnijFormularzRezerwacji(dane)
         await this.kliknijRezerwuje()
     }
