@@ -1,40 +1,63 @@
-import { chromium, FullConfig } from '@playwright/test';
-import * as dotenv from 'dotenv';
-import * as path from 'path';
+import { chromium, FullConfig } from '@playwright/test'
+import * as dotenv from 'dotenv'
+import * as path from 'path'
+import * as fs from 'fs'
 
-dotenv.config();
+dotenv.config()
 
 async function globalSetup(config: FullConfig) {
-  const browser = await chromium.launch({ headless: false });
-  const context = await browser.newContext();
-  const page = await context.newPage();
+    const gitlabEmail = process.env.GITLAB_EMAIL
+    const gitlabPassword = process.env.GITLAB_PASSWORD
 
-  try {
-    // Idź na Akademię → auto redirect na GitLab
-    await page.goto('https://akademia.gwodev.pl/');
-    await page.waitForURL('**/gitlab.gwo.pl/users/sign_in**');
+    if (!gitlabEmail || !gitlabPassword) {
+        throw new Error('Brak zmiennych środowiskowych GITLAB_EMAIL / GITLAB_PASSWORD. ' + 'Uzupełnij je w .env przed uruchomieniem testów.')
+    }
 
-    // Zaloguj się
-    await page.locator('#user_login').fill(process.env.GITLAB_EMAIL!);
-    await page.locator('#user_password').fill(process.env.GITLAB_PASSWORD!);
-    await page.locator('button[type="submit"]').click();
+    // weź baseURL z configu, a jeśli nie ma – fallback
+    const baseURL = (config.projects[0]?.use as any)?.baseURL ?? 'https://akademia.gwodev.pl'
 
-    // Czekaj na redirect z powrotem na Akademię
-    await page.waitForURL('**/akademia.gwodev.pl/**', { timeout: 30000 });
-    await page.waitForLoadState('networkidle');
+    // w CI headless, lokalnie można zostawić okno przeglądarki
+    const browser = await chromium.launch({
+        headless: process.env.CI ? true : false,
+    })
+    const context = await browser.newContext()
+    const page = await context.newPage()
 
-    // Zapisz sesję
-    await context.storageState({
-      path: path.join(__dirname, '.auth', 'user.json'),
-    });
+    try {
+        // 1. Wejście na Akademię – powinno przekierować na GitLaba
+        await page.goto(baseURL, { waitUntil: 'networkidle' })
 
-    console.log('✅ Zalogowano i zapisano sesję');
-  } catch (error) {
-    await page.screenshot({ path: 'setup-error.png' });
-    throw error;
-  } finally {
-    await browser.close();
-  }
+        await page.waitForURL('**/gitlab.gwo.pl/users/sign_in**', {
+            timeout: 30_000,
+        })
+
+        // 2. Logowanie do GitLaba
+        await page.locator('#user_login').fill(gitlabEmail)
+        await page.locator('#user_password').fill(gitlabPassword)
+        await page.locator('button[type="submit"]').click()
+
+        // 3. Powrót na Akademię
+        await page.waitForURL('**/akademia.gwodev.pl/**', {
+            timeout: 30_000,
+        })
+        await page.waitForLoadState('networkidle')
+
+        // 4. Upewnij się, że katalog .auth istnieje
+        const storagePath = path.resolve(__dirname, '.auth', 'user.json')
+        fs.mkdirSync(path.dirname(storagePath), { recursive: true })
+
+        // 5. Zapis sesji
+        await context.storageState({ path: storagePath })
+
+        console.log('✅ Global setup: zalogowano i zapisano sesję do', storagePath)
+    } catch (error) {
+        const screenshotPath = path.resolve(__dirname, 'setup-error.png')
+        await page.screenshot({ path: screenshotPath, fullPage: true })
+        console.error('❌ Global setup nie powiódł się. Screenshot:', screenshotPath)
+        throw error
+    } finally {
+        await browser.close()
+    }
 }
 
-export default globalSetup;
+export default globalSetup
