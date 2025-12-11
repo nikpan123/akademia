@@ -2,7 +2,7 @@ import { Page, Locator } from '@playwright/test'
 import { BasePage } from './BasePage'
 
 export class SzkoleniaDlaRadPedagogicznychPage extends BasePage {
-    //Lokatory
+    // Lokatory (to, co może być używane na zewnątrz – zostawiłem jako readonly)
     readonly clearButton: Locator
     readonly changeViewButton: Locator
     readonly subjectFilter: Locator
@@ -16,6 +16,7 @@ export class SzkoleniaDlaRadPedagogicznychPage extends BasePage {
 
     constructor(page: Page) {
         super(page)
+
         this.clearButton = page.getByRole('button', {
             name: 'Wyczyść wyniki wyszukiwania',
         })
@@ -37,38 +38,48 @@ export class SzkoleniaDlaRadPedagogicznychPage extends BasePage {
 
     async otworzSzkoleniaDlaRadPedagogicznych(): Promise<void> {
         await this.otworzStrone(`${this.env.akademia}/szkolenia-dla-rad-pedagogicznych`)
+
+        // Upewniamy się, że strona faktycznie się załadowała i lista jest gotowa
+        await this.header.waitFor({ state: 'visible' })
+        await this.poczekajNaListeSzkolen()
     }
 
     async otworzLosoweSzkolenieDlaRad(): Promise<string> {
-        let nazwaSzkolenia = ''
+        await this.poczekajNaListeSzkolen()
 
-        await this.page.waitForLoadState('networkidle')
-        await this.loadingSzkolenia.waitFor({ state: 'hidden' })
-
-        // Pobierz wszystkie linki szkoleń
-        const wszystkieLinki = this.szkoleniaDlaRadLinks
-        const liczbaSzkolen = await wszystkieLinki.count()
+        const liczbaSzkolen = await this.szkoleniaDlaRadLinks.count()
 
         if (liczbaSzkolen === 0) {
             throw new Error('Brak szkoleń dla rad pedagogicznych na liście – sprawdź ładowanie.')
         }
 
-        // Wybierz losowy indeks (0 do liczbaSzkolen-1)
-        const losowyIndeks = Math.floor(Math.random() * liczbaSzkolen)
+        const losowyIndeks = this.losujIndeks(liczbaSzkolen)
         console.log(`Wybrano szkolenie na indeksie: ${losowyIndeks} (z ${liczbaSzkolen} dostępnych)`)
 
-        // Pobierz losowy link i jego nazwę
-        const losowyLink = wszystkieLinki.nth(losowyIndeks)
+        const losowyLink = this.szkoleniaDlaRadLinks.nth(losowyIndeks)
         await losowyLink.waitFor({ state: 'visible' })
-        nazwaSzkolenia = await losowyLink.innerText()
 
-        if (nazwaSzkolenia === '') {
+        const nazwaSzkolenia = (await losowyLink.textContent())?.trim() ?? ''
+
+        if (!nazwaSzkolenia) {
             throw new Error('Nie udało się pobrać nazwy losowego szkolenia.')
         }
 
-        // Kliknij w link
-        await losowyLink.click()
+        // Dobrą praktyką jest czekać na nawigację razem z kliknięciem
+        await Promise.all([this.page.waitForLoadState('domcontentloaded'), losowyLink.click()])
 
         return nazwaSzkolenia
+    }
+
+    // ============ METODY POMOCNICZE ============
+
+    private async poczekajNaListeSzkolen(): Promise<void> {
+        // Czekamy aż sieć ucichnie + zniknie loader listy szkoleń
+        await this.page.waitForLoadState('networkidle')
+        await this.loadingSzkolenia.waitFor({ state: 'hidden' })
+    }
+
+    private losujIndeks(liczbaElementow: number): number {
+        return Math.floor(Math.random() * liczbaElementow)
     }
 }
