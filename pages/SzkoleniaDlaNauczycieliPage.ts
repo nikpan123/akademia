@@ -204,24 +204,47 @@ export class SzkoleniaDlaNauczycieliPage extends BasePage {
     }
 
     async fillOrderDetails(dane: DaneZamowieniaBezLogowania | DaneZamowieniaZLogowaniem, includeEmail: boolean = true): Promise<void> {
+        // Pierwszy klik w "Dalej" – tu pojawiają się walidacje i formularz się czyści
         await this.nextButton.click()
 
-        await this.paymentMethodRadioButton.check()
-        await expect(this.paymentMethodRadioButton).toBeChecked()
+        const fillAllFieldsWithPayment = async () => {
+            // zaznaczenie PayU
+            await this.paymentMethodRadioButton.check()
+            await expect(this.paymentMethodRadioButton).toBeChecked()
 
-        if (includeEmail && 'email' in dane) {
-            await this.fillInputField(this.formFields.email, (dane as DaneZamowieniaBezLogowania).email)
+            // wypełnienie pól formularza
+            if (includeEmail && 'email' in dane) {
+                await this.fillInputField(this.formFields.email, (dane as DaneZamowieniaBezLogowania).email)
+            }
+
+            const commonDane = dane as WspolneDaneZamowienia
+            await this.fillInputField(this.formFields.phone, commonDane.phone)
+            await this.fillInputField(this.formFields.name, commonDane.name)
+            await this.fillInputField(this.formFields.surname, commonDane.surname)
+            await this.fillInputField(this.formFields.address, commonDane.address)
+            await this.fillInputField(this.formFields.number, commonDane.number)
+            await this.fillInputField(this.formFields.postalCode, commonDane.postalCode)
+            await this.fillInputField(this.formFields.city, commonDane.city)
         }
-        const commonDane = dane as WspolneDaneZamowienia
-        await this.fillInputField(this.formFields.phone, commonDane.phone)
-        await this.fillInputField(this.formFields.name, commonDane.name)
-        await this.fillInputField(this.formFields.surname, commonDane.surname)
-        await this.fillInputField(this.formFields.address, commonDane.address)
-        await this.fillInputField(this.formFields.number, commonDane.number)
-        await this.fillInputField(this.formFields.postalCode, commonDane.postalCode)
-        await this.fillInputField(this.formFields.city, commonDane.city)
 
+        // pierwsze wypełnienie po kliknięciu "Dalej"
+        await fillAllFieldsWithPayment()
+
+        // pierwsza próba przejścia dalej
         await this.nextButton.click()
+
+        // sprawdzamy, czy pojawiły się błędy walidacji
+        const hasValidationErrors = (await this.validationErrors.count()) > 0 || (await this.paymentErrorMessage.isVisible().catch(() => false))
+
+        if (hasValidationErrors) {
+            console.log('Walidacja po kliknięciu "Dalej" – ponowne uzupełnianie formularza.')
+
+            // ponowne wypełnienie formularza, ZAWSZE łącznie z zaznaczeniem PayU
+            await fillAllFieldsWithPayment()
+
+            // druga próba kliknięcia "Dalej"
+            await this.nextButton.click()
+        }
     }
 
     private async handleSummaryAndPayment(): Promise<void> {
