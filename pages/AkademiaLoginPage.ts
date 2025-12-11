@@ -1,102 +1,55 @@
-import { Page, Locator } from '@playwright/test'
+import { Page } from '@playwright/test'
 import { BasePage } from './BasePage'
 
+/**
+ * Strona logowania do Akademii.
+ * Dziedziczy wszystkie lokatory i metody logowania z BasePage.
+ * Służy głównie jako semantyczny wrapper pod testy logowania.
+ */
 export class AkademiaLoginPage extends BasePage {
-    // Lokatory na stronie Akademii
-    readonly zalogujButton: Locator
-
-    // Lokatory na stronie Moje GWO
-    readonly loginInput: Locator
-    readonly passwordInput: Locator
-    readonly submitButton: Locator
-    readonly passwordButton: Locator
-    readonly accountButton: Locator
-    readonly errorMessage: Locator
-
     constructor(page: Page) {
         super(page)
-
-        // Przyciski na akademii
-        this.zalogujButton = this.page.locator('a:has-text("Zaloguj"), button:has-text("Zaloguj")').first()
-
-        // Formularz na moje.gwodev.pl
-        this.loginInput = this.page.getByTestId('login').getByRole('textbox')
-        this.passwordInput = this.page.getByTestId('password').getByRole('textbox')
-        this.submitButton = this.page.getByTestId('send')
-        this.passwordButton = this.page.getByTestId('forgottenPassword')
-        this.accountButton = this.page.getByTestId('registerAccount')
-        this.errorMessage = this.page.getByTestId('errorPanel')
-    }
-
-    // ============ LOGOWANIE - PODSTAWOWE AKCJE ============
-
-    async kliknijZaloguj(): Promise<void> {
-        await this.zalogujButton.click()
-    }
-
-    async czekajNaStroneMojeGwo(): Promise<void> {
-        await this.page.waitForURL(new RegExp(`${this.env.moje}.*`), {
-            timeout: 15000,
-        })
-        await this.waitForLoadState()
     }
 
     /**
-     * Wypełnij formularz logowania danymi użytkownika.
-     * @param login - Login użytkownika
-     * @param password - Hasło użytkownika
+     * Otwórz Akademię (stronę główną), skąd zaczyna się flow logowania.
      */
-    async wypelnijFormularzLogowania(login: string, password: string): Promise<void> {
-        await this.loginInput.waitFor({ state: 'visible', timeout: 5000 })
-        await this.loginInput.fill(login)
-        await this.passwordInput.waitFor({ state: 'visible', timeout: 5000 })
-        await this.passwordInput.fill(password)
+    async otworzStroneLogowania(): Promise<void> {
+        await this.otworzAkademie()
     }
-
-    async kliknijZalogujSie(): Promise<void> {
-        await this.submitButton.waitFor({ state: 'visible', timeout: 5000 })
-        await this.submitButton.click()
-    }
-
-    async czekajNaPowrotNaAkademie(): Promise<void> {
-        await this.page.waitForURL(new RegExp(`${this.env.akademia}.*`), {
-            timeout: 30000,
-        })
-        await this.waitForLoadState()
-    }
-
-    // ============ LOGOWANIE - FLOW KOMPLETNY ============
 
     /**
-     * Wykonaj kompletny proces logowania na Akademię przez Moje GWO.
-     * @param login - Login użytkownika
-     * @param password - Hasło użytkownika
+     * Pełny flow logowania na Akademię – deleguje do BasePage.zalogujSieNaAkademie.
      */
-    async zalogujSieNaAkademie(login: string, password: string): Promise<void> {
-        await this.kliknijZaloguj()
-        await this.czekajNaStroneMojeGwo()
-        await this.wypelnijFormularzLogowania(login, password)
-        await this.kliknijZalogujSie()
-        await this.czekajNaPowrotNaAkademie()
+    async zalogujSieNaAkademieUzytkownikiem(login: string, password: string): Promise<void> {
+        await this.zalogujSieNaAkademie(login, password)
     }
 
-    // ============ DODATKOWE AKCJE NA STRONIE LOGOWANIA ============
+    /**
+     * Opcjonalnie: logowanie domyślnym użytkownikiem z ENV (np. do smoke testów).
+     */
+    async zalogujSieDomyslnymUzytkownikiem(): Promise<void> {
+        const login = process.env.GWO_LOGIN
+        const password = process.env.GWO_PASSWORD
 
-    async kliknijNiePamietamHasla(): Promise<void> {
-        await this.passwordButton.waitFor({ state: 'visible', timeout: 5000 })
-        await this.passwordButton.click()
-        await this.page.waitForURL(/.*\/przypomnienie-hasla.*/, {
-            timeout: 10000,
-        })
+        if (!login || !password) {
+            throw new Error('Brak zmiennych środowiskowych GWO_LOGIN / GWO_PASSWORD dla zalogujSieDomyslnymUzytkownikiem')
+        }
+
+        await this.zalogujSieNaAkademie(login, password)
     }
 
-    async kliknijNieMamKonta(): Promise<void> {
-        await this.accountButton.waitFor({ state: 'visible', timeout: 5000 })
-        await this.accountButton.click()
-        await this.page.waitForURL(/.*\/rejestracja.*/, { timeout: 10000 })
+    // Jeśli potrzebujesz bardziej „semantycznych” metod, możesz dodać aliasy, np.:
+
+    async kliknijLinkNiePamietamHasla(): Promise<void> {
+        await this.kliknijNiePamietamHasla()
     }
 
-    async sprawdzBladLogowania(): Promise<void> {
-        await this.errorMessage.waitFor({ state: 'visible', timeout: 10000 })
+    async kliknijLinkNieMamKonta(): Promise<void> {
+        await this.kliknijNieMamKonta()
+    }
+
+    async oczekujBleduLogowania(): Promise<void> {
+        await this.sprawdzBladLogowania()
     }
 }
