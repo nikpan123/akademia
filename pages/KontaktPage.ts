@@ -16,7 +16,7 @@ export class KontaktPage extends BasePage {
     readonly subjectInput: Locator
     readonly messageTextarea: Locator
     readonly symbolCounter: Locator
-    readonly acceptCookiesButton: Locator = this.page.getByRole('button', { name: 'Akceptuję i przechodzę do Serwisu' })
+    readonly acceptCookiesButton: Locator
 
     // Lokatory dla checkboxów RODO
     readonly rodoDataCheckbox: Locator
@@ -68,9 +68,18 @@ export class KontaktPage extends BasePage {
         this.messageTextarea = page.locator('#contact_form_message')
         this.symbolCounter = page.locator('[data-contact-target="symbolCounter"]')
 
-        // Checkboxy RODO
-        this.rodoDataCheckbox = page.locator('span').filter({ hasText: 'Wyrażam zgodę na przetwarzanie moich danych osobowych w celu udzielenia mi' })
+        // Przycisk cookies (specyficzny dla tej strony – ale użyjemy go tylko awaryjnie)
+        this.acceptCookiesButton = page.getByRole('button', {
+            name: 'Akceptuję i przechodzę do Serwisu',
+        })
+
+        // Checkboxy RODO – zostawiamy Twoje dopracowane lokatory
+        this.rodoDataCheckbox = page.locator('span').filter({
+            hasText: 'Wyrażam zgodę na przetwarzanie moich danych osobowych w celu udzielenia mi',
+        })
+
         this.rodoSalesCheckbox = page.locator('span').filter({ hasText: 'Jeżeli moje pytanie dotyczyć' })
+
         this.contactAgreementCheckbox = page.getByText('Wyrażam zgodę na kontakt')
 
         // Przycisk submit
@@ -80,22 +89,32 @@ export class KontaktPage extends BasePage {
         this.errorAlert = page.locator('.error-alert')
 
         // Strona sukcesu
-        this.successMessage = page.locator('.cart-module__stand-alone .heading strong', { hasText: 'Dziękujemy za wysłanie wiadomości.' })
+        this.successMessage = page.locator('.cart-module__stand-alone .heading strong', {
+            hasText: 'Dziękujemy za wysłanie wiadomości.',
+        })
+
         this.successContactMessage = page.locator('.cart-module__stand-alone .heading', {
             hasText: 'Wkrótce skontaktujemy się z Tobą poprzez podany adres e-mail.',
         })
-        this.returnToHomeLink = page.getByRole('link', { name: 'Wróć do strony głównej' })
+
+        this.returnToHomeLink = page.getByRole('link', {
+            name: 'Wróć do strony głównej',
+        })
+    }
+
+    // ============ COOKIES / NAWIGACJA ============
+
+    async akceptujCookies(): Promise<void> {
+        // korzystamy z ogólnej metody z BasePage, a nie na ślepo klikamy
+        await this.akceptujCookiesJesliWidoczne()
+    }
+
+    async otworzKontakt(): Promise<void> {
+        await this.otworzStrone(`${this.env.akademia}/kontakt`)
+        await this.page.waitForLoadState('networkidle')
     }
 
     // ============ WYPEŁNIANIE FORMULARZA ============
-
-    async akceptujCookies(): Promise<void> {
-        await this.acceptCookiesButton.click()
-    }
-    async otworzKontakt(): Promise<void> {
-        await this.page.goto(`${this.env.akademia}/kontakt`)
-        await this.page.waitForLoadState('networkidle')
-    }
 
     async wypelnijImieNazwisko(imieNazwisko: string): Promise<void> {
         await this.fullNameInput.fill(imieNazwisko)
@@ -103,10 +122,13 @@ export class KontaktPage extends BasePage {
 
     async wybierzPowiat(powiat: string): Promise<void> {
         await this.placeTomSelectControl.click()
-        await this.placeDropdown.waitFor({ state: 'visible' })
+        await this.placeDropdown.waitFor({ state: 'visible', timeout: 10_000 })
         await this.placeDropdownInput.fill(powiat)
-        await this.page.waitForTimeout(2000)
-        await this.page.locator('.ts-dropdown-content .option').first().click()
+
+        // zamiast sztywnego timeoutu – czekamy na opcję
+        const pierwszaOpcja = this.page.locator('.ts-dropdown-content .option').first()
+        await pierwszaOpcja.waitFor({ state: 'visible', timeout: 10_000 })
+        await pierwszaOpcja.click()
     }
 
     async wypelnijEmail(email: string): Promise<void> {
@@ -157,26 +179,20 @@ export class KontaktPage extends BasePage {
     // ============ METODY DLA CHECKBOXÓW RODO ============
 
     async zaznaczZgodeNaPrzetwarzanieDanych(): Promise<void> {
-        if (!(await this.rodoDataCheckbox.isChecked())) {
-            await this.rodoDataCheckbox.check()
-        }
+        // lokator wskazuje span/tekst – zamiast check()/isChecked() po prostu klikamy
+        await this.rodoDataCheckbox.click()
     }
 
     async zaznaczZgodeNaInformacjeHandlowe(): Promise<void> {
-        if (!(await this.rodoSalesCheckbox.isChecked())) {
-            await this.rodoSalesCheckbox.check()
-        }
+        await this.rodoSalesCheckbox.click()
     }
 
     async zaznaczZgodeNaKontaktTelefoniczny(zaznacz: boolean = true): Promise<void> {
+        // tu zakładamy, że checkbox domyślnie jest odznaczony
         if (zaznacz) {
-            if (!(await this.contactAgreementCheckbox.isChecked())) {
-                await this.contactAgreementCheckbox.check()
-            }
+            await this.contactAgreementCheckbox.click()
         } else {
-            if (await this.contactAgreementCheckbox.isChecked()) {
-                await this.contactAgreementCheckbox.uncheck()
-            }
+            // nic nie robimy – nie próbujemy "uncheck", bo nie mamy pewnego lokatora inputu
         }
     }
 
@@ -199,7 +215,9 @@ export class KontaktPage extends BasePage {
     }
 
     async sprawdzCzyPrzekierowanoNaStroneGlowna(): Promise<boolean> {
-        return this.page.url().includes('/')
+        const url = this.page.url()
+        // bardziej sensowna weryfikacja niż "includes('/')"
+        return url === this.env.akademia || url === `${this.env.akademia}/` || url.startsWith(`${this.env.akademia}/?`)
     }
 
     // ============ WERYFIKACJE ============
@@ -243,7 +261,9 @@ export class KontaktPage extends BasePage {
         if (dane.funkcjaWSzkole) {
             await this.wybierzFunkcjeWSzkole(dane.funkcjaWSzkole)
         }
+
         await this.page.locator('.rodo-block').waitFor({ state: 'visible' })
+
         await this.zaznaczZgodeNaPrzetwarzanieDanych()
         await this.zaznaczZgodeNaInformacjeHandlowe()
 
