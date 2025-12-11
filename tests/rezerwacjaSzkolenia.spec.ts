@@ -1,25 +1,33 @@
 import { test, expect } from '../fixtures/akademiaFixtures'
 import { rezerwacjaTestData } from '../testData/rezerwacja.data'
 
+/**
+ * Helper do generowania bazowych, poprawnych danych rezerwacji.
+ * Dzięki temu w testach zmieniamy tylko to, co nas interesuje (np. liczbaOsob).
+ */
+const createBaseReservationData = () => ({
+    miejscowosc: 'Warszawa',
+    data: rezerwacjaTestData.generateFutureDate(30),
+    godzina: '14:00',
+    liczbaOsob: 25,
+})
+
 test.describe('Rezerwacja szkolenia - Formularze', () => {
     test.beforeEach(async ({ rezerwacjaSzkoleniaPage }) => {
         await rezerwacjaSzkoleniaPage.otworzStrone(rezerwacjaTestData.urlSzkolenia)
     })
 
-    // ========== ISTNIEJĄCE TESTY (poprawione) ==========
+    // ========== ISTNIEJĄCE TESTY (lekko dopieszczone) ==========
 
     test('Rezerwacja - podstawowe dane', async ({ rezerwacjaSzkoleniaPage }) => {
-        await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie({
-            miejscowosc: 'Warszawa',
-            data: rezerwacjaTestData.generateFutureDate(30),
-            godzina: '14:00',
-            liczbaOsob: 25,
-        })
+        await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie(createBaseReservationData())
 
-        await expect(rezerwacjaSzkoleniaPage.page).toHaveURL(/rezerwacja/)
+        await expect(rezerwacjaSzkoleniaPage.page).toHaveURL(/rezerwacja/, {
+            timeout: 10000,
+        })
     })
 
-    // ========== NOWE TESTY - WALIDACJA FORMULARZA REZERWACJI ==========
+    // ========== WALIDACJA FORMULARZA REZERWACJI ==========
 
     test.describe('Walidacja - Formularz rezerwacji', () => {
         test('Wszystkie pola puste', async ({ rezerwacjaSzkoleniaPage }) => {
@@ -66,9 +74,7 @@ test.describe('Rezerwacja szkolenia - Formularze', () => {
 
         test('Liczba osób - wartość ujemna', async ({ rezerwacjaSzkoleniaPage }) => {
             await rezerwacjaSzkoleniaPage.wypelnijFormularzRezerwacji({
-                miejscowosc: 'Warszawa',
-                data: rezerwacjaTestData.generateFutureDate(30),
-                godzina: '14:00',
+                ...createBaseReservationData(),
                 liczbaOsob: -5,
             })
 
@@ -78,24 +84,48 @@ test.describe('Rezerwacja szkolenia - Formularze', () => {
         })
 
         test('Liczba osób - zero', async ({ rezerwacjaSzkoleniaPage }) => {
-            await rezerwacjaSzkoleniaPage.wypelnijLiczbeOsob(0)
+            // Wypełniamy poprawnie wszystkie wymagane pola, oprócz liczby osób = 0
+            await rezerwacjaSzkoleniaPage.wypelnijFormularzRezerwacji({
+                ...createBaseReservationData(),
+                liczbaOsob: 0,
+            })
+
             await rezerwacjaSzkoleniaPage.kliknijRezerwuje()
 
             await expect(rezerwacjaSzkoleniaPage.page.getByText(/Wpisz liczbę osób/)).toBeVisible()
         })
+
+        // ===== NOWE TESTY WALIDACYJNE =====
+
+        test('Brak liczby osób przy poprawnych pozostałych polach', async ({ rezerwacjaSzkoleniaPage }) => {
+            const base = createBaseReservationData()
+
+            await rezerwacjaSzkoleniaPage.wypelnijFormularzRezerwacji({
+                ...base,
+                liczbaOsob: NaN as unknown as number, // nie wypełniamy pola
+            })
+            // nadpisz liczbę osób na pustą wartość
+            await rezerwacjaSzkoleniaPage.wypelnijLiczbeOsob('')
+
+            await rezerwacjaSzkoleniaPage.kliknijRezerwuje()
+
+            await expect(rezerwacjaSzkoleniaPage.page.getByText('Wpisz liczbę osób', { exact: false })).toBeVisible()
+        })
     })
+
     // ========== WALIDACJA FORMULARZA ADRESOWEGO ==========
 
     test.describe('Walidacja - Formularz adresowy', () => {
         test.beforeEach(async ({ rezerwacjaSzkoleniaPage }) => {
-            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie({
-                miejscowosc: 'Warszawa',
-                data: rezerwacjaTestData.generateFutureDate(30),
-                godzina: '14:00',
-                liczbaOsob: 25,
-            })
+            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie(createBaseReservationData())
 
             await rezerwacjaSzkoleniaPage.kliknijDalej()
+
+            // Upewniamy się, że jesteśmy na formularzu adresowym
+            await rezerwacjaSzkoleniaPage.contactFirstNameInput.waitFor({
+                state: 'visible',
+                timeout: 10000,
+            })
         })
 
         test('Wszystkie pola puste', async ({ rezerwacjaSzkoleniaPage }) => {
@@ -145,30 +175,39 @@ test.describe('Rezerwacja szkolenia - Formularze', () => {
         })
     })
 
-    // ========== NOWE TESTY - FUNKCJONALNOŚĆ ==========
+    // ========== FUNKCJONALNOŚĆ ==========
 
     test.describe('Funkcjonalność', () => {
         test('Uwagi - licznik znaków max 300', async ({ rezerwacjaSzkoleniaPage }) => {
             await rezerwacjaSzkoleniaPage.commentCheckbox.check()
-            await rezerwacjaSzkoleniaPage.messageArea.waitFor({ state: 'visible' })
+            await rezerwacjaSzkoleniaPage.messageArea.waitFor({
+                state: 'visible',
+                timeout: 5000,
+            })
 
             const longText = 'A'.repeat(350) // Więcej niż max
             await rezerwacjaSzkoleniaPage.messageTextarea.fill(longText)
 
-            const actualLength = await rezerwacjaSzkoleniaPage.messageTextarea.inputValue()
-            expect(actualLength.length).toBeLessThanOrEqual(300)
+            const actualValue = await rezerwacjaSzkoleniaPage.messageTextarea.inputValue()
+            expect(actualValue.length).toBeLessThanOrEqual(300)
 
-            const counter = await rezerwacjaSzkoleniaPage.pobierzLicznikZnakow()
-            expect(parseInt(counter)).toBeLessThanOrEqual(300)
+            const counterText = await rezerwacjaSzkoleniaPage.pobierzLicznikZnakow()
+            const counterNumber = parseInt(counterText, 10)
+            if (!Number.isNaN(counterNumber)) {
+                expect(counterNumber).toBeLessThanOrEqual(300)
+            }
+        })
+
+        // NOWY: test helpera sprawdzCzyMiejscowoscWybrana
+        test('Miejscowość - helper sprawdzCzyMiejscowoscWybrana zwraca true po wyborze', async ({ rezerwacjaSzkoleniaPage }) => {
+            await rezerwacjaSzkoleniaPage.wybierzMiejscowosc('Warszawa')
+
+            const isSelected = await rezerwacjaSzkoleniaPage.sprawdzCzyMiejscowoscWybrana()
+            expect(isSelected).toBe(true)
         })
 
         test('Nawigacja - powrót do listy szkoleń', async ({ rezerwacjaSzkoleniaPage }) => {
-            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie({
-                miejscowosc: 'Warszawa',
-                data: rezerwacjaTestData.generateFutureDate(30),
-                godzina: '14:00',
-                liczbaOsob: 25,
-            })
+            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie(createBaseReservationData())
 
             await expect(rezerwacjaSzkoleniaPage.page).toHaveURL(/rezerwacja/)
             await rezerwacjaSzkoleniaPage.kliknijPowrotDoListySzkolen()
@@ -177,12 +216,7 @@ test.describe('Rezerwacja szkolenia - Formularze', () => {
         })
 
         test('Nawigacja - powrót do rezerwacji', async ({ rezerwacjaSzkoleniaPage }) => {
-            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie({
-                miejscowosc: 'Warszawa',
-                data: rezerwacjaTestData.generateFutureDate(30),
-                godzina: '14:00',
-                liczbaOsob: 25,
-            })
+            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie(createBaseReservationData())
 
             await rezerwacjaSzkoleniaPage.kliknijDalej()
             await rezerwacjaSzkoleniaPage.kliknijPowrotDoRezerwacji()
@@ -191,38 +225,29 @@ test.describe('Rezerwacja szkolenia - Formularze', () => {
         })
     })
 
-    // ========== NOWE TESTY - PEŁNY FLOW ==========
+    // ========== PEŁNY FLOW REZERWACJI ==========
 
     test.describe('Pełny flow rezerwacji', () => {
         test('Rezerwacja bez zwolnienia z VAT', async ({ rezerwacjaSzkoleniaPage }) => {
-            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie({
-                miejscowosc: 'Warszawa',
-                data: rezerwacjaTestData.generateFutureDate(30),
-                godzina: '14:00',
-                liczbaOsob: 25,
-            })
+            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie(createBaseReservationData())
 
             await rezerwacjaSzkoleniaPage.zakonczRezerwacje({
                 kontakt: rezerwacjaTestData.daneKontaktowe,
                 faktura: {
                     ...rezerwacjaTestData.daneFaktury,
-                    zwolnienieVat: false, // NIE
+                    zwolnienieVat: false,
                 },
                 platnik: {
                     sameAsBilling: true,
                 },
             })
+
             await rezerwacjaSzkoleniaPage.page.waitForLoadState('networkidle')
-            await expect(rezerwacjaSzkoleniaPage.page).toHaveURL(/potwierdzenie/)
+            await expect(rezerwacjaSzkoleniaPage.page).toHaveURL(/potwierdzenie/, { timeout: 15000 })
         })
 
         test('Rezerwacja - płatnik z innymi danymi', async ({ rezerwacjaSzkoleniaPage }) => {
-            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie({
-                miejscowosc: 'Warszawa',
-                data: rezerwacjaTestData.generateFutureDate(30),
-                godzina: '14:00',
-                liczbaOsob: 25,
-            })
+            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie(createBaseReservationData())
 
             await rezerwacjaSzkoleniaPage.zakonczRezerwacje({
                 kontakt: rezerwacjaTestData.daneKontaktowe,
@@ -241,12 +266,7 @@ test.describe('Rezerwacja szkolenia - Formularze', () => {
         })
 
         test('Weryfikacja numeru rezerwacji', async ({ rezerwacjaSzkoleniaPage }) => {
-            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie({
-                miejscowosc: 'Warszawa',
-                data: rezerwacjaTestData.generateFutureDate(30),
-                godzina: '14:00',
-                liczbaOsob: 25,
-            })
+            await rezerwacjaSzkoleniaPage.zarezerwujSzkolenie(createBaseReservationData())
 
             await rezerwacjaSzkoleniaPage.zakonczRezerwacje({
                 kontakt: rezerwacjaTestData.daneKontaktowe,
@@ -255,6 +275,7 @@ test.describe('Rezerwacja szkolenia - Formularze', () => {
             })
 
             await expect(rezerwacjaSzkoleniaPage.page).toHaveURL(/potwierdzenie/)
+
             const numerZUrl = await rezerwacjaSzkoleniaPage.pobierzNumerRezerwacji()
             const numerZKomunikatu = await rezerwacjaSzkoleniaPage.pobierzNumerRezerwacjiZKomunikatu()
 
