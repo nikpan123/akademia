@@ -68,7 +68,7 @@ export class SzkoleniaDlaNauczycieliPage extends BasePage {
         this.cartWithLogin = page.getByRole('button', { name: 'Loguję się' })
         this.onMeRadioButton = page.locator('label:has-text("na mnie")')
         this.nextButton = page.getByRole('button', { name: 'Dalej' })
-        this.paymentMethodRadioButton = page.locator('label:has-text("PayU")')
+        this.paymentMethodRadioButton = page.locator('label', { hasText: 'PayU' }).first()
         this.regulationsCheckbox = page.getByText('* Akceptuję regulamin:')
         this.renouncementCheckbox = page.getByText('* Wyrażam zgodę na')
         this.orderAndPaymentButton = page.getByRole('button', { name: 'Zamawiam i płacę' })
@@ -168,12 +168,13 @@ export class SzkoleniaDlaNauczycieliPage extends BasePage {
     async dodajSzkolenieDoKoszyka(index: number = 0): Promise<void> {
         const radio = this.getRadioButtonDlaTerminu(index)
 
-        await radio.waitFor({ state: 'visible', timeout: 5000 })
+        await expect(radio).toBeVisible({ timeout: 5000 })
         await expect(radio).toBeEnabled()
         await radio.scrollIntoViewIfNeeded()
-        await radio.check({ force: false })
+        await radio.check()
         await expect(radio).toBeChecked()
-        await this.orderButton.waitFor({ state: 'visible' })
+
+        await expect(this.orderButton).toBeVisible()
         await expect(this.orderButton).toBeEnabled()
         await this.orderButton.click()
         await this.page.waitForLoadState('networkidle')
@@ -190,6 +191,7 @@ export class SzkoleniaDlaNauczycieliPage extends BasePage {
         await this.onMeRadioButton.check()
         await expect(this.onMeRadioButton).toBeChecked()
         await this.nextButton.click()
+        await this.page.waitForURL(/dane-zamowienia/)
     }
 
     private async handleCartSelectionWithLogin(): Promise<void> {
@@ -198,6 +200,7 @@ export class SzkoleniaDlaNauczycieliPage extends BasePage {
         await this.onMeRadioButton.check()
         await expect(this.onMeRadioButton).toBeChecked()
         await this.nextButton.click()
+        await this.page.waitForURL(/dane-zamowienia/)
     }
 
     async fillOrderDetails(dane: DaneZamowieniaBezLogowania | DaneZamowieniaZLogowaniem, includeEmail: boolean = true): Promise<void> {
@@ -248,7 +251,7 @@ export class SzkoleniaDlaNauczycieliPage extends BasePage {
     async szkolenieBezOdbiorcyFaktury(): Promise<Locator> {
         await this.cartWithoutLogin.click()
         await this.nextButton.click()
-        this.waitForLoadState
+        await this.deliveryErrorAlert.waitFor({ state: 'visible', timeout: 5000 })
         return this.deliveryErrorAlert
     }
 
