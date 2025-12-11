@@ -2,88 +2,124 @@ import { test, expect } from '../fixtures/akademiaFixtures'
 import { generateRandomEmail, generateSecurePassword } from '../utils/generators'
 import { AkademiaRegistrationPage } from '../pages/AkademiaRegistrationPage'
 
+type RoleScenario = {
+    name: string
+    method: (page: AkademiaRegistrationPage, login: string, password: string) => Promise<void>
+}
+
+type NegativeScenario = {
+    name: string
+    expected: string
+    action: (page: AkademiaRegistrationPage, login: string, password: string) => Promise<void>
+}
+
 test.describe('Akademia - rejestracja', () => {
-    test.beforeEach(async ({ akademiaLoginPage }) => {
-        await akademiaLoginPage.otworzAkademie()
+    test.beforeEach(async ({ akademiaRegistrationPage }) => {
+        await akademiaRegistrationPage.otworzAkademie()
     })
 
-    // Pozytywne scenariusze: Pętla nad rolami
-    const role = [
-        { name: 'nauczyciel', method: (page: AkademiaRegistrationPage, login: string, password: string) => page.zarejestrujJakoNauczyciel(login, password) },
-        { name: 'uczeń', method: (page: AkademiaRegistrationPage, login: string, password: string) => page.zarejestrujJakoUczeń(login, password) },
-        { name: 'inny', method: (page: AkademiaRegistrationPage, login: string, password: string) => page.zarejestrujJakoInny(login, password) },
-        { name: 'dyrektor', method: (page: AkademiaRegistrationPage, login: string, password: string) => page.zarejestrujJakoDyrektor(login, password) },
-        { name: 'rodzic', method: (page: AkademiaRegistrationPage, login: string, password: string) => page.zarejestrujJakoRodzic(login, password) },
+    // ========== POZYTYWNE SCENARIUSZE ==========
+
+    const roles: RoleScenario[] = [
+        {
+            name: 'nauczyciel',
+            method: (page, login, password) => page.zarejestrujJakoNauczyciel(login, password),
+        },
+        {
+            name: 'uczeń',
+            method: (page, login, password) => page.zarejestrujJakoUczeń(login, password),
+        },
+        {
+            name: 'inny',
+            method: (page, login, password) => page.zarejestrujJakoInny(login, password),
+        },
+        {
+            name: 'dyrektor',
+            method: (page, login, password) => page.zarejestrujJakoDyrektor(login, password),
+        },
+        {
+            name: 'rodzic',
+            method: (page, login, password) => page.zarejestrujJakoRodzic(login, password),
+        },
     ]
 
-    role.forEach(({ name, method }) => {
+    roles.forEach(({ name, method }) => {
         test(`Rejestracja jako ${name}`, async ({ akademiaRegistrationPage }) => {
             const randomLogin = generateRandomEmail()
             const randomPassword = generateSecurePassword(10)
+
             await method(akademiaRegistrationPage, randomLogin, randomPassword)
 
-            // Wspólna asercja sukcesu
             const expectedMessage = `Konto zostało utworzone. Przeczytaj wiadomość z linkiem aktywacyjnym, która została wysłana pod adresem: ${randomLogin}`
-            await expect(akademiaRegistrationPage.registrationSuccessMessage).toHaveText(expectedMessage, { timeout: 10000 })
+
+            await expect(akademiaRegistrationPage.registrationSuccessMessage).toHaveText(expectedMessage, { timeout: 10_000 })
         })
     })
 
-    // Negatywne scenariusze: Pętla nad danymi testowymi
-    const negativeScenarios = [
-        { name: 'bez loginu', expected: 'To pole jest wymagane.' },
-        { name: 'bez hasła', expected: 'To pole jest wymagane.' },
+    // ========== NEGATYWNE SCENARIUSZE ==========
+
+    const negativeScenarios: NegativeScenario[] = [
+        {
+            name: 'bez loginu',
+            expected: 'To pole jest wymagane.',
+            action: async (page, _login, password) => {
+                await page.zarejestrujBezLoginu(password)
+            },
+        },
+        {
+            name: 'bez hasła',
+            expected: 'To pole jest wymagane.',
+            action: async (page, login, _password) => {
+                await page.zarejestrujBezHasla(login)
+            },
+        },
         {
             name: 'bez funkcji',
             expected: 'Wymagane jest określenie co najmniej jednej funkcji.',
+            action: async (page, login, password) => {
+                await page.zarejestrujBezFunkcji(login, password)
+            },
         },
-        { name: 'bez regulaminu', expected: 'To pole jest wymagane.' },
+        {
+            name: 'bez regulaminu',
+            expected: 'To pole jest wymagane.',
+            action: async (page, login, password) => {
+                await page.zarejestrujBezRegulaminu(login, password)
+            },
+        },
         {
             name: 'nauczyciel bez przedmiotu',
             expected: 'Wybór przedmiotu jest wymagany.',
+            action: async (page, login, password) => {
+                await page.zarejestrujJakoNauczycielBezPrzedmiotu(login, password)
+            },
         },
         {
             name: 'nauczyciel bez poziomu',
             expected: 'Określenie poziomu jest wymagane.',
+            action: async (page, login, password) => {
+                await page.zarejestrujJakoNauczycielBezPoziomu(login, password)
+            },
         },
         {
             name: 'dyrektor bez poziomu',
             expected: 'Określenie poziomu jest wymagane.',
+            action: async (page, login, password) => {
+                await page.zarejestrujJakoDyrektorBezPoziomu(login, password)
+            },
         },
     ]
 
-    negativeScenarios.forEach(({ name, expected }) => {
+    negativeScenarios.forEach(({ name, expected, action }) => {
         test(`Rejestracja ${name} - błąd walidacji`, async ({ akademiaRegistrationPage }) => {
             const randomLogin = generateRandomEmail()
             const randomPassword = generateSecurePassword(10)
 
-            switch (name) {
-                case 'bez loginu':
-                    await akademiaRegistrationPage.zarejestrujBezLoginu(randomPassword)
-                    break
-                case 'bez hasła':
-                    await akademiaRegistrationPage.zarejestrujBezHasla(randomLogin)
-                    break
-                case 'bez funkcji':
-                    await akademiaRegistrationPage.zarejestrujBezFunkcji(randomLogin, randomPassword)
-                    break
-                case 'bez regulaminu':
-                    await akademiaRegistrationPage.zarejestrujBezRegulaminu(randomLogin, randomPassword)
-                    break
-                case 'nauczyciel bez przedmiotu':
-                    await akademiaRegistrationPage.zarejestrujJakoNauczycielBezPrzedmiotu(randomLogin, randomPassword)
-                    break
-                case 'nauczyciel bez poziomu':
-                    await akademiaRegistrationPage.zarejestrujJakoNauczycielBezPoziomu(randomLogin, randomPassword)
-                    break
-                case 'dyrektor bez poziomu':
-                    await akademiaRegistrationPage.zarejestrujJakoDyrektorBezPoziomu(randomLogin, randomPassword)
-                    break
-                default:
-                    throw new Error(`Nieznany scenariusz: ${name}`)
-            }
+            await action(akademiaRegistrationPage, randomLogin, randomPassword)
 
-            // Wspólna asercja błędu
-            await expect(akademiaRegistrationPage.registrationFailMessage).toHaveText(expected, { timeout: 10000 })
+            await expect(akademiaRegistrationPage.registrationFailMessage).toHaveText(expected, {
+                timeout: 10_000,
+            })
         })
     })
 })
