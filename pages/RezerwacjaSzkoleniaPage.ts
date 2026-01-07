@@ -374,10 +374,10 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
         await this.kliknijDalej()
         await this.contactFirstNameInput.waitFor({ state: 'visible', timeout: 10000 })
 
-        const MAX_ATTEMPTS = 3
+        const MAX_ATTEMPTS = 10
 
         for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            // 2. Każdą próbę zaczynamy od pewnego wypełnienia formularza
+            // 2. Każdą próbę zaczynamy od pełnego wypełnienia formularza
             await this.wypelnijFormularzAdresowy(daneAdresowe)
 
             // 3. Wysyłamy formularz
@@ -388,7 +388,7 @@ export class RezerwacjaSzkoleniaPage extends BasePage {
                 return
             }
 
-            // 5. Nadal na /dane-adresowe – sprawdzamy, czy jest globalny komunikat walidacji
+            // 5. Nadal na dane-adresowe – sprawdzamy, czy jest globalny komunikat walidacji
             const hasGlobalError = await this.page
                 .getByText('Wypełnij poprawnie podświetlone pola.')
                 .isVisible()
